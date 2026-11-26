@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chaik Driver · Улица Ленина</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#aeb6bf;color:#fff7e4;font:15px Arial,sans-serif;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;background:radial-gradient(ellipse at 70% 45%,#ffdab2 0,transparent 38%),linear-gradient(#858da9,#cfbec5 33%,#e6cfc1 53%,#a3a49f 67%);image-rendering:pixelated}main{position:fixed;inset:0;pointer-events:none;background:linear-gradient(0deg,#131f2388,transparent 22%,transparent 83%,#25323b50)}header,footer{position:absolute;left:clamp(18px,3vw,60px);right:clamp(18px,3vw,60px);display:flex;justify-content:space-between;align-items:center}header{top:24px}footer{bottom:24px;align-items:flex-end}small,.distance,.controls{font:11px/1.5 ui-monospace,monospace;letter-spacing:.09em}h1{margin:4px 0 0;font:italic 600 clamp(26px,4vw,48px)/1 Georgia,serif;letter-spacing:-.04em}button{pointer-events:auto;font:inherit;color:inherit;background:#253637c9;border:1px solid #e6dcc859;padding:8px 13px;border-radius:4px;cursor:pointer}#meter{font:italic 40px Georgia}#route{margin:8px 0;width:175px;height:2px;background:#ffffff55}#fill{display:block;height:100%;background:#ffce85}.touch{display:none}#error{position:absolute;inset:40% 10% auto;text-align:center;color:white;background:#26333c;padding:20px}@media(pointer:coarse){.touch{display:flex;position:absolute;bottom:100px;left:16px;right:16px;justify-content:space-between}.touch button{touch-action:none;font:22px Arial;padding:13px}.controls{display:none}}@media(max-height:450px){header{top:10px}footer{bottom:10px}}
+</style>
+<canvas id="view" aria-label="Трёхмерная улица Ленина, вид сзади джипа"></canvas>
+<main><header><div><small>ЧАЙКОВСКИЙ · ПЕРМСКИЙ КРАЙ</small><h1>Улица Ленина</h1></div><button id="reset">↺ К старту</button></header>
+<footer><div><small id="place">Дом быта «Элегант»</small><div id="route"><i id="fill"></i></div><div class="distance" id="dist"></div></div><div style="text-align:right"><span id="meter">0</span> <small>КМ/Ч</small><div class="controls">↑ газ · ↓ тормоз / назад · ← → руль</div></div></footer>
+<div class="touch"><div><button data-key="ArrowLeft" aria-label="Влево">←</button> <button data-key="ArrowRight" aria-label="Вправо">→</button></div><div><button data-key="ArrowDown" aria-label="Тормоз">↓</button> <button data-key="ArrowUp" aria-label="Газ">↑</button></div></div><p id="error" hidden></p></main>
+<script>
+'use strict';
+const canvas=document.querySelector('#view'), gl=canvas.getContext('webgl',{alpha:true,antialias:false});
+function fail(message){const box=document.querySelector('#error');box.textContent=message;box.hidden=false;}
+if(!gl) fail('Для поездки нужен WebGL. Включи аппаратное ускорение в браузере и обнови страницу.');
+else start();
+function start(){
+const vert=`attribute vec3 pos,color;attribute vec2 uv;attribute float surface;
+uniform vec3 eye,object;uniform vec2 heading,rotation;uniform float aspect;
+varying vec3 tint,world;varying vec2 tex;varying float kind,depth;
+void main(){
+vec3 p=vec3(pos.x*rotation.y+pos.z*rotation.x,pos.y,-pos.x*rotation.x+pos.z*rotation.y)+object;
+vec3 d=p-eye;
+float forward=dot(d.xz,heading);
+float z=forward*.98877-d.y*.14944;
+float y=d.y*.98877+forward*.14944;
+gl_Position=vec4((d.x*heading.y-d.z*heading.x)*1.59/aspect,y*1.59,z*1.0008-.16006,z);
+world=p;tint=color;tex=uv;kind=surface;depth=z;}`;
+const frag=`precision highp float;varying vec3 tint,world;varying vec2 tex;varying float kind,depth;uniform sampler2D atlas;uniform vec4 carPose;
+float hash(vec2 p){return fract(sin(dot(mod(p,521.),vec2(12.9898,78.233)))*43758.54);}
+void main(){vec3 c=tint;float grain=hash(floor((world.xz+world.y*vec2(.3,1.))*7.));
+if(kind>1.5){c=texture2D(atlas,tex).rgb;}
+else if(kind>.5){float leaves=hash(floor(tex*39.));if(leaves<.105)discard;c*=.78+.29*leaves+.12*hash(floor(tex*11.));}
+else {c*=.96+.065*grain;}
+if(world.y<.14){
+vec2 delta=world.xz-carPose.xy-vec2(-.16,.28);
+vec2 local=vec2(dot(delta,vec2(carPose.w,-carPose.z)),dot(delta,carPose.zw));
+float shadow=1.-smoothstep(.68,1.22,length(local/vec2(1.18,2.24)));
+c*=1.-.39*shadow;
+}
+float fog=1.-exp(-max(depth-10.,0.)*.0057);
+gl_FragColor=vec4(mix(c,vec3(.79,.76,.75),fog),1.);}`;
+function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vert));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,frag));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);
+const uniforms={};for(const n of ['eye','object','rotation','heading','aspect','carPose'])uniforms[n]=gl.getUniformLocation(program,n);
+const atlas=document.createElement('canvas');atlas.width=512;atlas.height=512;
+const ctx=atlas.getContext('2d');const labels=[
+['ДОМ БЫТА   ЭЛЕГАНТ','#acb2a6','#31474a'],['←   УЛИЦА МИРА','#d5cfb6','#373c3a'],['ГОРИЗОНТ','#cfbd9e','#75554a'],['УЛ. ЛЕНИНА','#324d62','#e0dfd2'],['ЭЛЕГАНТ','#e4d7c2','#4e5153'],['УЛИЦА МИРА','#43576a','#efe7d9']];
+labels.forEach(([s,b,c],i)=>{ctx.fillStyle=b;ctx.fillRect(0,i*64,512,64);ctx.fillStyle=c;ctx.textAlign='center';ctx.font='bold 40px Arial';ctx.fillText(s,256,i*64+46);});
+const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,atlas);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+let seed=3801;function rand(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
+const rgb=h=>[16,8,0].map(n=>((h>>n)&255)/255);
+let mesh=[];
+function quad(a,b,c,d,h,shade=1,kind=0,band=0){
+ const color=rgb(h).map(v=>v*shade);const lo=kind===2?(band*64+1)/512:0,hi=kind===2?(band*64+63)/512:1;
+ for(const [p,u,v] of [[a,0,hi],[b,1,hi],[c,1,lo],[a,0,hi],[c,1,lo],[d,0,lo]])mesh.push(...p,...color,u,v,kind);
+}
+function box(x,y,z,w,h,l,col){
+ const a=x-w/2,b=x+w/2,c=z-l/2,d=z+l/2,t=y+h;
+ quad([a,y,c],[b,y,c],[b,t,c],[a,t,c],col,.95);
+ quad([b,y,d],[a,y,d],[a,t,d],[b,t,d],col,.8);
+ quad([a,y,d],[a,y,c],[a,t,c],[a,t,d],col,1.05);
+ quad([b,y,c],[b,y,d],[b,t,d],[b,t,c],col,.73);
+ quad([a,t,c],[b,t,c],[b,t,d],[a,t,d],col,1.14);
+}
+function sign(x,y,z,w,h,band){quad([x-w/2,y,z],[x+w/2,y,z],[x+w/2,y+h,z],[x-w/2,y+h,z],0xffffff,1,2,band);}
+function beam(a,b,r,col){const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz)||1;const perp=[dz/len*r,0,-dx/len*r];const add=(p,t,h)=>[p[0]+t*perp[0],p[1]+h,p[2]+t*perp[2]];quad(add(a,-1,0),add(b,-1,0),add(b,-1,r*2),add(a,-1,r*2),col);quad(add(a,1,r*2),add(b,1,r*2),add(b,-1,r*2),add(a,-1,r*2),col);}
+function upload(){const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mesh),gl.STATIC_DRAW);const count=mesh.length/9;mesh=[];return {buffer,count};}
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),finish=185;
+function center(z){const t=clamp((z-115)/97,0,1);return -34*t*t-(z>212?(z-212)*.70:0);}
+function strip(a,b,y,c,z0,z1,dy=0){quad([center(z0)+a,y,z0],[center(z0)+b,y+dy,z0],[center(z1)+b,y+dy,z1],[center(z1)+a,y,z1],c);}
+box(0,-1,120,640,.84,700,0x828969);
+for(let z=-52;z<280;z+=4){
+ strip(-6.5,6.5,.01,0x767370,z,z+4);strip(-.052,.052,.025,0xe1d9bd,z,z+4);
+ for(const side of [-1,1]){
+ if(side===-1 && z>=40 && z<52)continue;
+ strip(6.5*side,6.74*side,.02,0xaca799,z,z+4,.13);strip(6.74*side,8.1*side,.15,0xafaa9b,z,z+4);
+ strip(8.1*side,10.7*side,.13,0x97918b,z,z+4);
+ }}
+box(-26,-.09,46,40,.12,12,0x777573);
+function building(x,z,w,l,rows,wall,balconies){
+ const height=rows*2.95+1.1;box(x,0,z,w,height,l,wall);box(x,height,z,w+.45,.34,l+.45,0x7b7971);
+ const face=x<0?1:-1,edge=x+face*w/2;
+ for(let row=0;row<rows;row++){
+ let y=1+row*2.95;
+ for(let i=2.3;i<l-1;i+=3.5){const p=z-l/2+i;
+ box(edge+face*.06,y,p,.14,1.63,1.65,0xd4cfc1);
+ box(edge+face*.145,y+.10,p,.045,1.43,1.44,rand()<.18?0x9e9986:0x667777);
+ box(edge+face*.18,y+.10,p,.035,1.43,.07,0xc7beac);
+ if(balconies && row>0 && Math.floor(i/3.5)%4===1){box(edge+face*.53,y-.23,p,1.1,.2,2.8,0x9a998b);box(edge+face*1.03,y-.1,p,.14,.82,2.7,0xbbbaaa);}
+ }
+ for(let i=1.8;i<w-1;i+=3.2)box(x-w/2+i,y,z-l/2-.04,1.45,1.55,.12,0x728182);
+ }}
+building(28,-9,15,32,4,0xc6bcb0,false);sign(28,9,-25.1,13,1.55,0);
+building(-21,22,13,28,5,0xcbc8bd,true);building(-25,76,14,41,5,0xc9c6b5,true);building(-27,125,15,37,3,0xc7bba7,false);
+building(34,48,14,34,4,0xc7bca9,false);building(-52,190,16,32,4,0xc2beb2,true);
+for(let i=0;i<4;i++)building(-57-i%2*14,-28+i*54,11,30,4,0xb6b2a3,false);
+function tree(x,z,size,birch){const trunk=birch?0xc4c1ad:0x685e4f;box(x,0,z,size*.049,size*.66,size*.055,trunk);
+ if(birch)for(let i=1;i<7;i++)box(x,size*i*.077,z,size*.053,.07,size*.06,0x68685c);
+ for(let j=0;j<4;j++){const a=j*2.4,offset=(j===3?0:.14)*size;const cx=x+Math.cos(a)*offset,cz=z+Math.sin(a)*offset,cy=size*(j===3?.77:.57)+rand()*.8;
+ const radius=size*(.19+rand()*.065),height=radius*(birch?1.55:1.18),sides=8;let rings=[];
+ for(let k=0;k<5;k++){let ring=[];const angle=-Math.PI/2+k*Math.PI/4;for(let i=0;i<sides;i++){let theta=i*Math.PI*2/sides+k*.31;const r=radius*Math.cos(angle)*(.85+rand()*.25);ring.push([cx+r*Math.cos(theta),cy+height*Math.sin(angle),cz+r*Math.sin(theta)]);}rings.push(ring);}
+ for(let k=0;k<4;k++)for(let i=0;i<sides;i++){let n=(i+1)%sides;quad(rings[k][i],rings[k][n],rings[k+1][n],rings[k+1][i],birch?0x85935d:0x637b55,.71+k*.083+rand()*.13+Math.cos(i*.79)*.09,1);}
+ }}
+for(let side of [-1,1])for(let z=-42;z<262;z+=10+rand()*7){
+ if(side===1&&z>102&&z<213 || side===-1&&z>33&&z<54)continue;
+ tree(center(z)+side*(11.8+rand()*4),z,9+rand()*7,rand()<.52);}
+for(let i=0;i<75;i++){let z=-30+rand()*300;tree(center(z)+(i%2?1:-1)*(43+rand()*31),z,10+rand()*8,i%3===1);}
+function lamp(x,z,fan=false){box(x,0,z,.17,8,.17,0x98968b);for(let i=0;i<(fan?6:2);i++){let a=i*Math.PI/(fan?3:1);let end=[x+Math.cos(a)*2.4,8.85,z+Math.sin(a)*2.4];beam([x,7.9,z],end,.058,0x666b68);box(end[0],end[1],end[2],.63,.14,.36,0xa4a195);}}
+for(let z=-24;z<240;z+=31)lamp(center(z)+(Math.round((z+24)/31)%2?-1:1)*8.6,z);
+for(let z=-10;z<103;z+=3.2){if(z>34&&z<56)continue;box(-7.2,0,z,.08,.84,.08,0x575e54);beam([-7.2,.58,z],[-7.2,.58,z+3.2],.034,0x576154);}
+box(8,0,35,.12,3.7,.12,0x797870);sign(8,2.65,34.9,3.2,.65,1);
+box(-9,0,8,.12,3.5,.12,0x92938d);box(-9,2.7,8,.65,.74,.14,0x396b8e);box(-9,2.89,7.91,.41,.32,.06,0xe4decc);
+for(let z=-2;z<=28;z+=15){const x=8.7;box(x,0,z,.10,3.2,.12,0x797870);sign(x,2.28,z-.1,1.75,.35,4);}
+const gx=13,gz=196;box(16,-.13,170,42,.24,65,0xb4ac9d);
+box(gx,0,gz,19,10.6,28,0xc8bfae);box(gx,9.25,gz-14.12,18.6,1.29,.4,0x6595ac);
+box(gx,3.0,gz-14.5,18.8,.56,1.2,0x477da0);box(gx,3.56,gz-14.15,17.9,5.6,.4,0xe0d5bd);sign(gx,4.5,gz-14.38,14,3.4,2);
+for(let x=-7.5;x<=7.5;x+=2.5)box(gx+x,.8,gz-14.16,1.94,2.10,.4,0x626f70);
+for(let i=0;i<6;i++)box(gx,.10+i*.13,gz-17.8+i*.52,18.2,.14,.7,0xbab2a5);
+for(let i=0;i<7;i++)box(gx-9.54,4,gz-9+i*2.65,.14,4.7,.55,0x797c77);
+lamp(4,157,true);box(-.8,0,163,3.8,2.65,2.8,0xad6756);box(-.8,2.65,163,4.2,.25,3.1,0x8b5749);box(-.8,.9,161.53,2.85,1.25,.1,0xa7b9b4);
+for(let i=0;i<5;i++){let x=16+i*3.4;box(x,0,155,.85,1.65,.85,0xa39c8c);box(x,1.65,155,.65,.35,.4,0x474e47);box(x,1.98,155,.32,.42,.36,0x535950);}
+const street=upload();
+// The tyre profile is revolved about the axle. The spare uses the same mesh facing aft.
+function wheel(x,y,z,r,width,spare=false){
+ const point=(t,radius,offset)=>spare?[x+Math.cos(t)*radius,y+Math.sin(t)*radius,z+offset]:[x+offset,y+Math.sin(t)*radius,z+Math.cos(t)*radius];
+ const shape=[[-.5,.62],[-.5,.86],[-.40,1],[.4,1],[.5,.86],[.5,.62]];
+ for(let i=0;i<16;i++){let a=i*Math.PI/8,b=a+Math.PI/8;
+ for(let j=0;j<shape.length-1;j++){let [u,ru]=shape[j],[v,rv]=shape[j+1];quad(point(a,ru*r,u*width),point(b,ru*r,u*width),point(b,rv*r,v*width),point(a,rv*r,v*width),0x353935,.79+.19*Math.sin(a)+.09*(i%2));}
+ for(let side of [-1,1]){
+ let off=width*.505*side;quad(point(a,r*.62,off),point(b,r*.62,off),point(b,r*.23,off),point(a,r*.23,off),i%2?0x818680:0x5c625d);
+ quad(point(a,r*.23,off),point(b,r*.23,off),point(0,0,off),point(0,0,off),0x999a8a);}
+ }}
+box(0,.10,0,1.72,.39,3.08,0x383d37);
+box(0,.48,0,1.82,.46,3.65,0x939b8c);box(0,.88,0,1.85,.40,3.63,0x375747);
+box(0,1.28,-.49,1.68,.84,2.61,0x3e5b49);box(0,2.11,-.48,1.76,.10,2.66,0x536556);
+box(0,1.31,1.24,1.74,.085,1.1,0x607665);
+box(0,1.44,-1.807,1.42,.53,.035,0x57696b);
+box(0,1.43,.831,1.48,.60,.04,0x798a88);
+for(const side of [-1,1]){
+ for(let z of [-1.12,.16])box(side*.849,1.44,z,.024,.54,.94,z<0?0x506765:0x657a76);
+ box(side*.94,.65,-.1,.12,.11,1.9,0x828b81);box(side*.937,1.21,-.39,.055,.055,.20,0x232d29);
+ box(side*.99,1.48,.61,.25,.16,.19,0x394d40);
+ for(let z of [-1.14,1.13])wheel(side*.88,.43,z,.42,.27);
+ box(side*.76,.74,-1.825,.22,.39,.09,0x8c342f);box(side*.76,.96,-1.88,.21,.063,.026,0xd29155);
+ box(side*.65,1.01,1.83,.41,.18,.06,0xd9cb9e);
+}
+box(0,.46,-1.86,1.92,.17,.19,0x72796d);box(0,.49,1.85,1.92,.17,.17,0x737c70);
+box(-.48,.79,-1.84,.44,.14,.025,0xd7cbb1);wheel(.26,1.10,-1.91,.415,.29,true);
+box(0,1.47,-1.835,.65,.026,.04,0x39433e);
+const jeep=upload();
+const keys=new Set(),state={};let camAngle=0,camX,camZ;
+function reset(){Object.assign(state,{x:3.05,z:0,angle:0,v:0,steer:0,arrived:false});camAngle=0;camX=3.35;camZ=-6.3;keys.clear();}
+reset();document.querySelector('#reset').onclick=reset;
+for(const event of ['keydown','keyup'])window.addEventListener(event,e=>{
+ if(e.code==='KeyR'&&event==='keydown'){reset();return;}
+ if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();if(event==='keydown')keys.add(e.key);else keys.delete(e.key);}
+});
+for(const button of document.querySelectorAll('[data-key]')){
+ button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);keys.add(button.dataset.key);};
+ button.onlostpointercapture=()=>keys.delete(button.dataset.key);
+}
+function clearInput(){keys.clear();state.v=0;}
+window.addEventListener('blur',clearInput);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearInput();});
+function step(dt){
+ const gas=keys.has('ArrowUp'),brake=keys.has('ArrowDown');
+ const acceleration=gas&&!brake?(state.v<0?8:4.7):brake&&!gas?(state.v>0?-9:-2.9):0;
+ if(acceleration)state.v=clamp(state.v+acceleration*dt,-4.3,15);
+ else state.v=Math.sign(state.v)*Math.max(0,Math.abs(state.v)-(1+Math.abs(state.v)*.14)*dt);
+ const target=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
+ state.steer+=(target-state.steer)*(1-Math.exp(-8*dt));
+ state.angle+=state.steer*state.v/(3.1+Math.abs(state.v)*.46)*.78*dt;
+ const z=state.z+Math.cos(state.angle)*state.v*dt,x=state.x+Math.sin(state.angle)*state.v*dt;
+ const limit=5.55-.7*Math.abs(Math.sin(state.angle));
+ const edge=center(z),bounded=clamp(x,edge-limit,edge+limit);
+ state.z=clamp(z,-24,finish+26);state.x=bounded;
+ if(Math.abs(bounded-x)>.001)state.v*=Math.exp(-2.8*dt);
+ if(z!==state.z)state.v=0;
+ if(state.z>=finish-2)state.arrived=true;
+ const angleError=Math.atan2(Math.sin(state.angle-camAngle),Math.cos(state.angle-camAngle));
+ camAngle+=angleError*(1-Math.exp(-5*dt));
+ const follow=1-Math.exp(-12*dt);
+ camX+=(state.x-6.5*Math.sin(camAngle)+.33*Math.cos(camAngle)-camX)*follow;
+ camZ+=(state.z-6.5*Math.cos(camAngle)-.33*Math.sin(camAngle)-camZ)*follow;
+}
+const attributes=[['pos',3,0],['color',3,12],['uv',2,24],['surface',1,32]].map(([name,size,offset])=>({loc:gl.getAttribLocation(program,name),size,offset}));
+for(const a of attributes)gl.enableVertexAttribArray(a.loc);
+function draw(model,x,z,angle){
+ gl.uniform3f(uniforms.object,x,0,z);gl.uniform2f(uniforms.rotation,Math.sin(angle),Math.cos(angle));
+ gl.bindBuffer(gl.ARRAY_BUFFER,model.buffer);for(const a of attributes)gl.vertexAttribPointer(a.loc,a.size,gl.FLOAT,false,36,a.offset);
+ gl.drawArrays(gl.TRIANGLES,0,model.count);
+}
+gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
+let last=performance.now();const place=document.querySelector('#place'),meter=document.querySelector('#meter'),dist=document.querySelector('#dist'),fill=document.querySelector('#fill');
+function frame(now){
+ const dt=Math.min(.10,Math.max(0,(now-last)/1000));last=now;
+ const pieces=Math.max(1,Math.ceil(dt*60));for(let i=0;i<pieces;i++)step(dt/pieces);
+ const scale=Math.min(1,960/canvas.clientWidth),w=Math.max(1,Math.round(canvas.clientWidth*scale)),h=Math.max(1,Math.round(canvas.clientHeight*scale));
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
+ gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform1f(uniforms.aspect,w/h);gl.uniform3f(uniforms.eye,camX,3.02,camZ);gl.uniform2f(uniforms.heading,Math.sin(camAngle),Math.cos(camAngle));
+ gl.uniform4f(uniforms.carPose,state.x,state.z,Math.sin(state.angle),Math.cos(state.angle));
+ draw(street,0,0,0);draw(jeep,state.x,state.z,state.angle);
+ const remaining=Math.max(0,Math.round(finish-state.z));meter.textContent=Math.round(Math.abs(state.v)*3.6);
+ place.textContent=state.z>=finish-2?'Площадь у «Горизонта»':state.z<28?'Дом быта «Элегант»':state.z<65?'Перекрёсток с улицей Мира':'По Ленина к «Горизонту»';
+ dist.textContent=state.arrived?'Маршрут пройден':remaining+' м до «Горизонта»';
+ fill.style.width=clamp(state.z/finish*100,0,100)+'%';
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script></html>
