@@ -23,38 +23,24 @@ void main(){
 }`;
 const frag=`precision highp float;
 varying vec3 tint,world;varying vec2 tex;varying float kind,depth;
-uniform sampler2D foliage,shadeMap;uniform vec4 carPose;
+uniform sampler2D shadeMap;uniform vec4 carPose;
 float hash(vec2 p){return fract(sin(dot(mod(p,499.),vec2(17.17,53.77)))*43758.54);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
 void main(){
  vec3 c=tint;
  if(kind>6.5){
-  float grit=noise(world.xz*3.)-.5;
-  c*=1.+grit*.23;
+  float grit=hash(floor(world.xz*4.))-.5;
+  c*=1.+grit*.10;
+  float shade=texture2D(shadeMap,clamp((world.xz+vec2(130.,70.))/vec2(260.,360.),0.,1.)).r;
+  c*=mix(vec3(.74,.79,.76),vec3(1.),shade);
+  vec2 delta=world.xz-carPose.xy;
+  vec2 local=vec2(dot(delta,vec2(carPose.w,-carPose.z)),dot(delta,carPose.zw));
+  c*=1.-.34*(1.-smoothstep(.72,1.19,length(local/vec2(1.15,2.18))));
  }else if(kind>5.5){
   c+=.035*sin(world.z*.12+world.x*.06)*(.4+.6*noise(world.xz*.15));
- }else if(kind>4.5){
-  vec2 p=world.xz;
-  float grass=noise(p*.37),grain=hash(floor(p*21.));
-  c*=.91+.13*noise(p*.053)+.11*grass+(grain-.5)*.13*exp(-depth*.022);
-  float t=clamp(p.y/GOAL_Z,0.,1.);
-  float line=GOAL_X*t+26.*sin(3.141593*t);
-  float offset=abs(p.x-line)+.17*(grass-.5);
-  float path=(1.-smoothstep(1.9,2.65,offset))*smoothstep(-14.,-5.,p.y)*(1.-smoothstep(GOAL_Z,GOAL_Z+7.,p.y));
-  float rut=1.-smoothstep(.19,.54,abs(offset-.81));
-  vec3 earth=mix(vec3(.60,.52,.35),vec3(.69,.59,.41),rut);
-  earth+=.065*(grass-.5)+.13*(grain-.5)*exp(-depth*.028);
-  c=mix(c,earth,path*(.45+.47*rut+.08*grass));
-  float s=texture2D(shadeMap,clamp((p+vec2(130.,70.))/vec2(260.,360.),0.,1.)).r;
-  c*=mix(vec3(.59,.65,.66),vec3(1.),s);
-  vec2 delta=p-carPose.xy-vec2(.24,.19);
-  vec2 local=vec2(dot(delta,vec2(carPose.w,-carPose.z)),dot(delta,carPose.zw));
-  c*=1.-.42*(1.-smoothstep(.7,1.24,length(local/vec2(1.18,2.24))));
  }else if(kind>3.5){
   c=mix(vec3(.14,.23,.23),vec3(.59,.68,.68),smoothstep(.10,.88,1.-tex.y+.07*sin(tex.x*11.)));
- }else if(kind>2.5){
-  vec4 leaf=texture2D(foliage,tex);if(leaf.a<.40)discard;c*=leaf.rgb;
  }else{c*=.98+.04*noise(world.xz*1.4+world.y);}
  float haze=(1.-exp(-max(depth-17.,0.)*.00145))*.89;
  gl_FragColor=vec4(mix(c,vec3(.79,.84,.77),haze),1.);
@@ -63,52 +49,6 @@ function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);g
 let program; if(gl){program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vert));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,frag));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);}
 const uniforms={};if(gl)for(const n of ['eye','object','rotation','heading','aspect','carPose','look','pitch','roll'])uniforms[n]=gl.getUniformLocation(program,n);
 let seed=3801;function rand(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
-// Each tree uses three intersecting cutouts painted with twigs and clusters of leaves.
-const leafSheet=document.createElement('canvas');leafSheet.width=1024;leafSheet.height=512;
-const leaf=leafSheet.getContext('2d');
-function paintTree(index){
- const tall=index<2,cx=index*256+128;
- leaf.save();leaf.beginPath();leaf.rect(index*256,0,256,512);leaf.clip();
- function limb(x,y,toX,toY,width){leaf.beginPath();leaf.moveTo(x,y);leaf.lineTo(toX,toY);leaf.strokeStyle=tall?'#8f9082':'#665e52';leaf.lineWidth=width;leaf.stroke();}
- limb(cx,510,cx+2,74,5);
- const clusters=[];
- for(let i=0;i<84;i++){
-  const t=(i+.5)/84, y=39+t*315;
-  const width=Math.pow(Math.sin(t*Math.PI),.58)*(tall?75:94);
-  const x=cx+(rand()*2-1)*width,tip=y+rand()*13;
-  limb(cx,Math.min(470,y+60),x,tip,1+2*t);
-  clusters.push([x,tip,11+rand()*16]);
- }
- for(const [x,y,r] of clusters){
-  for(let j=0;j<90;j++){const a=rand()*6.283,rr=Math.sqrt(rand())*r;
-   const dx=Math.cos(a)*rr,dy=Math.sin(a)*rr*1.38;
-   const light=rand()*.35+.38-(dx+dy)/(r*9);
-   leaf.fillStyle='rgb('+[69+light*80,86+light*78,53+light*51].map(Math.round).join(',')+')';
-   leaf.fillRect(x+dx,y+dy,2+rand()*5,2+rand()*6);
-  }
- }
- leaf.restore();
-}
-
-function paintPine(index){
- const cx=128+index*256;
- leaf.fillStyle='#786949';leaf.fillRect(cx-3,125,6,384);
- for(let i=0;i<66;i++){
-  const y=27+i*5.35,w=7+(i/65)**.82*85;
-  const span=w*(.64+.36*rand());
-  for(const side of [-1,1]){
-   const start=cx+side*span,tip=y+18+rand()*17;
-   leaf.beginPath();leaf.moveTo(cx,y-5);leaf.lineTo(start,tip);
-   leaf.lineTo(cx+side*span*.5,tip+6);leaf.lineTo(cx,y+7);leaf.closePath();
-   leaf.fillStyle=side<0?['#687951','#79885e','#71835a'][i%3]:['#4f664b','#5b704d','#607352'][i%3];leaf.fill();
-   for(let k=0;k<24;k++){
-    const t=rand(),x=cx+side*span*t,yy=y+(tip-y)*t;
-    leaf.fillRect(x-1,yy+rand()*6,3+rand()*4,3+rand()*6);
-   }
-  }
- }
-}
-for(let i=0;i<4;i++){if(i<2)paintTree(i);else paintPine(i);}
 function bindSheet(unit,name,sheet){
  if(!gl)return;
  gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
@@ -116,7 +56,7 @@ function bindSheet(unit,name,sheet){
  gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
  gl.uniform1i(gl.getUniformLocation(program,name),unit);
 }
-bindSheet(1,'foliage',leafSheet);
+
 const shadowSheet=document.createElement('canvas');shadowSheet.width=1024;shadowSheet.height=1024;
 const shadow=shadowSheet.getContext('2d');shadow.fillStyle='white';shadow.fillRect(0,0,1024,1024);
 shadow.setTransform(1024/260,0,0,1024/360,130*1024/260,70*1024/360);
@@ -138,9 +78,10 @@ function box(x,y,z,w,h,l,col){
  quad([a,y,d],[a,y,c],[a,t,c],[a,t,d],col,1.05);
  quad([b,y,c],[b,y,d],[b,t,d],[b,t,c],col,.73);
  quad([a,t,c],[b,t,c],[b,t,d],[a,t,d],col,1.14);
+ quad([a,y,d],[b,y,d],[b,y,c],[a,y,c],col,.76);
 }
 function beam(a,b,r,col){const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz)||1;const perp=[dz/len*r,0,-dx/len*r];const add=(p,t,h)=>[p[0]+t*perp[0],p[1]+h,p[2]+t*perp[2]];quad(add(a,-1,0),add(b,-1,0),add(b,-1,r*2),add(a,-1,r*2),col);quad(add(a,1,r*2),add(b,1,r*2),add(b,-1,r*2),add(a,-1,r*2),col);}
-const software=gl?null:canvasRenderer(canvas,leafSheet);
+const software=gl?null:canvasRenderer(canvas);
 function upload(){if(!gl){const model=software.prepare(new Float32Array(mesh));mesh=[];return model;}const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mesh),gl.STATIC_DRAW);const count=mesh.length/9;mesh=[];return {buffer,count};}
 // Focus mesh on the driveable face. A coarser apron extends down to the river.
 const xs=[-1100,-790,-560,-400,-260,-180,-130,-100];
@@ -151,13 +92,49 @@ for(let z=-40;z<=296;z+=4)zs.push(z);
 zs.push(320,380,480,680,960);
 function bank(x,z){return x+.63*z+49+18*Math.sin(z*.005);}
 function ground(x,z){return -12+(height(x,z)+12)*Hill.smooth(-3,27,bank(x,z));}
-for(let i=1;i<xs.length;i++)for(let j=1;j<zs.length;j++){
- const x=xs[i-1],xx=xs[i],z=zs[j-1],zz=zs[j];
- const p=(a,b)=>[a,ground(a,b),b],midX=(x+xx)/2,midZ=(z+zz)/2;
- const g=gradient(midX,midZ);
- const light=.99-.18*g.x+.21*g.z;
- quad(p(x,z),p(xx,z),p(xx,zz),p(x,zz),0xa5ad68,light,5);
+const fieldColors=[0x81aa54,0x86ad55,0x79a050,0x8ab056,0x82a84e];
+const turf=(x,z)=>fieldColors[Math.abs((Math.imul(x|0,73)^Math.imul(z|0,137))%fieldColors.length)];
+function terrainPoint(u,z,extra=0){
+ const x=track(z)+u;
+ return [x,ground(x,z)+extra,z];
 }
+for(let i=1;i<xs.length;i++)for(let j=1;j<zs.length;j++){
+ const u=xs[i-1],v=xs[i],z=zs[j-1],zz=zs[j],middle=(u+v)/2;
+ if(Math.abs(middle)<4&&z>=-12&&zz<=212)continue;
+ const corners=[terrainPoint(u,z),terrainPoint(v,z),terrainPoint(v,zz),terrainPoint(u,zz)];
+ if(Math.abs(middle)>=20&&Math.abs(middle)<85&&z>=-40&&zz<=296){
+  const y=Math.floor(ground(track((z+zz)/2)+middle,(z+zz)/2)/1.35)*1.35;
+  const flat=corners.map(q=>[q[0],y,q[2]]);
+  quad(...flat,turf(u,z),1,8);
+  for(let side=0;side<4;side++){
+   const du=[0,4,0,-4][side],dz=[-4,0,4,0][side];
+   const neighbourZ=(z+zz)/2+dz,neighbourU=middle+du;
+   const neighbourY=ground(track(neighbourZ)+neighbourU,neighbourZ);
+   const onSteps=Math.abs(neighbourU)>=20&&Math.abs(neighbourU)<85&&neighbourZ>=-40&&neighbourZ<=296;
+   const bottom=onSteps?Math.floor(neighbourY/1.35)*1.35:Math.min(corners[side][1],corners[(side+1)%4][1])-.3;
+   if(bottom>=y)continue;
+   const a=flat[side],b=flat[(side+1)%4];
+   quad([a[0],bottom,a[2]],[b[0],bottom,b[2]],b,a,side%2?0x887151:0x987c52,.94,8);
+  }
+ }else quad(...corners,turf(u,z),1,8);
+}
+// Each road tile uses the same height field as the tyres, down to the bottom of a pothole.
+function roadMesh(length,width,kind){
+for(let z=-12;z<212;z+=length){
+ for(let u=-4;u<4;u+=width){
+  const midZ=z+length/2,midU=u+width/2,x=track(midZ)+midU;
+  const soil=Hill.surface(x,midZ),rut=Math.abs(Math.abs(midU)-.9)<.38;
+  const relief=Hill.relief(x,midZ),g=gradient(x,midZ);
+  const color=soil==='mud'?(rut?0x73573e:0x8a714f):
+   soil==='gravel'?(rut?0xab9d82:0x978e7d):
+   soil==='grass'?turf(u*4,z*4):(rut?0xc5a777:0xae8e62);
+  const light=1+.095*(rand()-.5)+.42*relief+.18*(g.z-.25)-.11*g.x;
+  quad(terrainPoint(u,z),terrainPoint(u+width,z),terrainPoint(u+width,z+length),terrainPoint(u,z+length),color,light,kind);
+ }
+}
+}
+roadMesh(.5,.5,9);
+if(!gl)roadMesh(2,1,10);
 // Follow the NE–SW river axis. Place a wooded island and the opposite bank across the water.
 const shore=z=>-49-.63*z-18*Math.sin(z*.005);
 for(let z=-1800;z<1800;z+=30){
@@ -178,18 +155,12 @@ for(let z=-1800;z<1800;z+=30){
  const a=vertex(z,760,-4.7),b=vertex(zz,760,-4.7);
  quad(a,b,[b[0],4+2*Math.sin(zz*.03),zz],[a[0],4+2*Math.sin(z*.03),z],0x687d6a);
 }
-const treeSprites=[];
 function tree(x,z,size,pine){
- const base=ground(x,z)-.12;
- const band=(pine?2:0)+Math.floor(rand()*2),angle=rand()*2,r=size*(pine?.31:.35);
- treeSprites.push({x,y:base,z,h:size,r,band});
- canopyShadow(x,z,r);
- box(x,base,z,size*.032,size*.55,size*.032,pine?0x796f59:0xc5bdb0);
- for(let i=0;i<3;i++){
-  const a=angle+i*Math.PI/3,dx=Math.cos(a)*r,dz=Math.sin(a)*r;
-  quad([x-dx,base,z-dz],[x+dx,base,z+dz],[x+dx,base+size,z+dz],[x-dx,base+size,z-dz],0xf7f5dd,1,3,band);
- }
+ const y=ground(x,z)-.1;
+ canopyShadow(x,z,size*.34);
+ BlockArt.tree(box,x,y,z,size,pine);
 }
+BlockArt.sky(box);
 function grove(cx,cz,radius,count){
  for(let i=0;i<count;i++){
   const a=rand()*Math.PI*2,r=Math.sqrt(rand())*radius,x=cx+r*Math.cos(a),z=cz+r*Math.sin(a);
@@ -200,65 +171,31 @@ function grove(cx,cz,radius,count){
 for(const [x,z,r,n] of [[-24,6,14,17],[-29,38,14,14],[48,67,20,23],[70,117,25,30],[-38,114,17,10],[43,260,26,23],[-73,210,23,21],[-82,-5,32,25],[100,-45,35,30]])grove(x,z,r,n);
 for(let i=0;i<85;i++){const z=-240+rand()*730;tree(shore(z)+20+rand()*9,z,8+rand()*7,rand()<.7);}
 function cottage(x,z,wall,roof){
- const y=ground(x,z)-.25,w=6.6,l=8,top=y+3.45,peak=top+1.9;
- box(x,y-.5,z,w,.95,l,0x858475);box(x,y+.4,z,w,3.05,l,wall);
- for(const k of [-1,1]){
-  const edge=x+k*(w/2+.38);
-  quad([edge,top,z-l/2-.4],[edge,top,z+l/2+.4],[x,peak,z+l/2+.4],[x,peak,z-l/2-.4],roof,k>0?.79:1.03);
-  const end=z+k*(l/2+.01);
-  quad([x-w/2,top,end],[x+w/2,top,end],[x,peak,end],[x,peak,end],wall);
-  for(const u of [-1.55,1.55]){
-   box(x+u,y+1.35,end,1.19,1.30,.15,0xe0d6b8);box(x+u,y+1.46,end+k*.08,.93,1.08,.1,0x637b7a);
-  }
- }
- for(const u of [-2.1,1.8]){
-  box(x-w/2,y+1.37,z+u,.12,1.28,1.22,0xe1d7b9);box(x-w/2-.06,y+1.48,z+u,.1,1.05,.98,0x5d7574);
- }
- box(x+1,peak-.5,z+1,.64,1.4,.64,0x947c68);
+ BlockArt.cottage(box,x,ground(x,z)-.25,z,wall,roof);
 }
 cottage(18,-4,0xb79a6e,0x777e80);cottage(30,-16,0xa6a789,0x946952);cottage(41,-8,0xb9a282,0x6b7774);
 for(let z=-13;z<17;z+=2.4){
  const x=15.8,y=ground(x,z);box(x,y,z,.11,1.05,.12,0x887959);
  for(const h of [.38,.78])beam([x,y+h,z],[x,ground(x,z+2.4)+h,z+2.4],.045,0xa69773);
 }
-// Wet ruts and pale loose scree follow the physical footprints, including the narrow ends.
-for(const patch of Hill.patches){
- const mud=patch.type==='mud',point=(z,t,lift)=>{
-  const [lo,hi]=Hill.banks(patch,z),x=lo+(hi-lo)*t;
-  return [x,height(x,z)+lift,z];
- };
- for(let z=patch.from;z<patch.to;z+=1){
-  for(let band=0;band<8;band++){
-   const a=band/8,b=(band+1)/8;
-   const color=mud?0x786348:0xaaa18c;
-   quad(point(z,a,.105),point(z,b,.105),point(z+1,b,.105),point(z+1,a,.105),color,.94+.09*rand(),7);
-  }
-  for(let k=0;k<8;k++){
-   const t=.04+.90*rand(),zz=z+.3*rand(),span=mud?.035:.018,length=mud?.53:.18;
-   quad(point(zz,t,.119),point(zz,t+span,.119),point(zz+length,t+span,.119),point(zz+length,t,.119),
-     mud?(k%3?0x695843:0x9a9781):(k%2?0x827e73:0xcebf9f),1,7);
-  }
- }
-}
-// Seed heads and meadow flowers give the close verge a different texture from the tyre ruts.
-for(let i=0;i<7800;i++){
- const z=-15+rand()*(goal.z+42),x=track(z)+(rand()>.5?1:-1)*(2.2+rand()*rand()*58);
- if(['mud','gravel'].includes(Hill.surface(x,z)))continue;
- const y=height(x,z)-.035,h=.12+rand()*.28,w=.025+rand()*.057;
- const c=rand()<.41?0xb8b06c:0x8b9a58;
- quad([x-w,y,z],[x+w,y,z+.03],[x+.09,y+h,z+.04],[x+.09,y+h,z+.04],c);
- if(i%17===0)quad([x+.055,y+h-.02,z],[x+.13,y+h-.02,z],[x+.115,y+h+.062,z],[x+.067,y+h+.048,z],i%51===0?0xc8a3b0:0xf1e8be);
+// Sparse square flower heads and stems beside the track.
+for(let i=0;i<410;i++){
+ const z=rand()*212,x=track(z)+(rand()<.5?-1:1)*(3.9+rand()*12);
+ const y=ground(x,z)-.04,h=.15+rand()*.22;
+ box(x,y,z,.06,h,.06,0x647d39);
+ if(i%3===0)box(x,y+h,z,.17,.10,.16,i%2?0xffdc73:0xe9e2cb);
 }
 bindSheet(2,'shadeMap',shadowSheet);if(gl)gl.activeTexture(gl.TEXTURE0);
-const landscape=upload();
+const sceneModel=upload();
+const landscape=gl?sceneModel:software.partition(sceneModel);
 // The tyre profile is revolved about the axle. The spare uses the same mesh facing aft.
 function wheel(x,y,z,r,width,spare=false){
  const point=(t,radius,offset)=>spare?[x+Math.cos(t)*radius,y+Math.sin(t)*radius,z+offset]:[x+offset,y+Math.sin(t)*radius,z+Math.cos(t)*radius];
  const shape=[[-.5,.62],[-.5,.86],[-.40,1],[.4,1],[.5,.86],[.5,.62]];
- for(let i=0;i<16;i++){let a=i*Math.PI/8,b=a+Math.PI/8;
+ for(let i=0;i<12;i++){let a=i*Math.PI/6,b=a+Math.PI/6;
  for(let j=0;j<shape.length-1;j++){let [u,ru]=shape[j],[v,rv]=shape[j+1];quad(point(a,ru*r,u*width),point(b,ru*r,u*width),point(b,rv*r,v*width),point(a,rv*r,v*width),0x353935,.79+.19*Math.sin(a)+.09*(i%2));}
  for(let side of [-1,1]){
- let off=width*.505*side;quad(point(a,r*.62,off),point(b,r*.62,off),point(b,r*.23,off),point(a,r*.23,off),i%2?0x818680:0x5c625d);
+ let off=width*.505*side;quad(point(a,r*.62,off),point(b,r*.62,off),point(b,r*.23,off),point(a,r*.23,off),i%3?0x566064:0xbbb8a5);
  quad(point(a,r*.23,off),point(b,r*.23,off),point(0,0,off),point(0,0,off),0x999a8a);}
  }}
 box(0,.10,0,1.72,.39,3.08,0x383d37);
@@ -290,7 +227,7 @@ for(const side of [-1,1]){
  }
  box(side*.94,.65,-.1,.12,.11,1.9,0x828b81);box(side*.937,1.21,-.39,.055,.055,.20,0x232d29);
  box(side*.99,1.48,.61,.25,.16,.19,0x394d40);
- for(let z of [-1.14,1.13])wheel(side*.88,.43,z,.42,.27);
+
  box(side*.76,.74,-1.825,.22,.39,.09,0x8c342f);box(side*.76,.96,-1.88,.21,.063,.026,0xd29155);
  box(side*.65,1.01,1.83,.41,.18,.06,0xd9cb9e);
 }
@@ -299,6 +236,13 @@ box(-.48,.79,-1.84,.44,.14,.025,0xd7cbb1);wheel(.26,1.10,-1.91,.415,.29,true);
 box(0,1.47,-1.835,.65,.026,.04,0x39433e);
 for(let i=0;i<6;i++)box(-.29+i*.115,.90,1.836,.055,.15,.05,0x29352c);
 const jeep=upload();
+wheel(0,0,0,Ride.radius,.39);
+for(const side of [-1,1]){
+ box(side*.203,.12,.04,.025,.23,.075,0xd6ceb5);
+ box(side*.205,-.13,-.04,.026,.10,.06,0x455457);
+}
+const tyre=upload();
+const ride=Ride.create();
 const keyboard=new Set(),fingers=new Map();
 const buttons=Array.from(document.querySelectorAll('[data-key]'));
 const held=key=>keyboard.has(key)||Array.from(fingers.values()).includes(key);
@@ -328,6 +272,7 @@ function setGear(low){
 gear.onclick=()=>setGear(!state.low);
 function reset(){
  Object.assign(state,{x:0,z:0,speed:0,steer:0,angle:Math.atan2(track(3),3),arrived:false,orbit:0,slip:0,elapsed:0,started:false});
+ Ride.update(ride,state,0);
  setGear(false);cameraAngle=state.angle;cameraLook=-.136;camX=state.x-Math.sin(cameraAngle)*6.8;camZ=state.z-Math.cos(cameraAngle)*6.8;
  cameraHeight=height(camX,camZ)+3.05;arrival.hidden=true;releaseAll();paused=true;
 }
@@ -388,13 +333,15 @@ function step(dt){
    }
   }
  }
+ const drive=Number(held('ArrowUp'))-Number(held('ArrowDown'));
+ Ride.update(ride,state,dt,paused||state.arrived?0:drive);
  if(state.arrived)state.orbit=clamp(state.orbit+dt*.25,0,1);
  const blend=Hill.smooth(0,1,state.orbit);
  const panorama=-2.01;
  const target=state.arrived?state.angle+Math.atan2(Math.sin(panorama-state.angle),Math.cos(panorama-state.angle))*blend:state.angle;
  cameraAngle+=Math.atan2(Math.sin(target-cameraAngle),Math.cos(target-cameraAngle))*(1-Math.exp(-5*dt));
  const dx=Math.sin(cameraAngle),dz=Math.cos(cameraAngle),back=7.1+blend*2.8;
- camX=state.x-dx*back;camZ=state.z-dz*back;
+ camX=state.x-dx*back-dz*2.45;camZ=state.z-dz*back+dx*2.45;
  const roadHeight=height(state.x,state.z),eyeY=Math.max(ground(camX,camZ)+2.00,roadHeight+3.35+(ground(camX,camZ)-roadHeight)*.66+blend*1.05);
  const aimY=height(state.x+dx*6,state.z+dz*6)+1.18;
  const aim=clamp(Math.atan2(aimY-eyeY,back+6),-.39,.63);
@@ -402,21 +349,29 @@ function step(dt){
  cameraLook+=(aim-cameraLook)*(1-Math.exp(-8*dt));
 }
 let last=performance.now(),hudTime=-1;
+let lastView;
 function frame(now){
  const dt=clamp((now-last)/1000,0,.09);last=now;
  const steps=Math.max(1,Math.ceil(dt*90));for(let k=0;k<steps;k++)step(dt/steps);
- const scale=Math.min(devicePixelRatio||1,gl?1.45:1,(gl?1440:980)/Math.max(canvas.clientWidth,canvas.clientHeight));
+ const scale=Math.min(devicePixelRatio||1,gl?1.1:1,(gl?1100:850)/Math.max(canvas.clientWidth,canvas.clientHeight));
  const w=Math.max(1,Math.round(canvas.clientWidth*scale)),h=Math.max(1,Math.round(canvas.clientHeight*scale));
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;if(gl)gl.viewport(0,0,w,h);}
  const dx=Math.sin(state.angle),dz=Math.cos(state.angle),g=gradient(state.x,state.z),grade=g.x*dx+g.z*dz;
+ const viewAngle=cameraAngle+.17;
+ const models=[{model:jeep,pose:ride.body},...ride.wheels.map(pose=>({model:tyre,pose}))];
  if(gl){
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.uniform1f(uniforms.aspect,w/h);gl.uniform3f(uniforms.eye,camX,cameraHeight,camZ);
- gl.uniform2f(uniforms.heading,Math.sin(cameraAngle),Math.cos(cameraAngle));gl.uniform2f(uniforms.look,Math.sin(cameraLook),Math.cos(cameraLook));
+ gl.uniform2f(uniforms.heading,Math.sin(viewAngle),Math.cos(viewAngle));gl.uniform2f(uniforms.look,Math.sin(cameraLook),Math.cos(cameraLook));
  gl.uniform4f(uniforms.carPose,state.x,state.z,dx,dz);
- draw(landscape,0,0,0,0);draw(jeep,state.x,height(state.x,state.z)+.05,state.z,state.angle,Math.atan(grade),Math.atan(g.x*dz-g.z*dx));
+ draw(landscape,0,0,0,0);
+ for(const {model,pose} of models)draw(model,pose.x,pose.y,pose.z,pose.angle,pose.pitch,pose.roll);
  }else{
-  software.render(landscape,jeep,treeSprites,{w,h,x:camX,y:cameraHeight,z:camZ,angle:cameraAngle,look:cameraLook},{x:state.x,y:height(state.x,state.z)+.05,z:state.z,angle:state.angle,pitch:Math.atan(grade),roll:Math.atan(g.x*dz-g.z*dx)});
+  const signature=[w,h,camX,camZ,cameraHeight,viewAngle,cameraLook,ride.body.x,ride.body.y,ride.body.z,ride.body.angle,ride.body.pitch,ride.body.roll,...ride.wheels.flatMap(w=>[w.spin,w.angle])];
+  if(!lastView||signature.some((v,i)=>Math.abs(v-lastView[i])>.00004)){
+   lastView=signature;
+   software.render(landscape,models,{w,h,x:camX,y:cameraHeight,z:camZ,angle:viewAngle,look:cameraLook},ride.body);
+  }
  }
  if(now-hudTime>90||hudTime<0){
   speed.textContent=Math.round(Math.abs(state.speed)*3.6);

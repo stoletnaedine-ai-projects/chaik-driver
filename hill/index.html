@@ -5,7 +5,7 @@
 <title>Лысая гора · Chaik Driver</title>
 <style>
 :root{color-scheme:dark;font:16px/1.35 system-ui,sans-serif;color:#fff7df}*{box-sizing:border-box}
-body{margin:0;background:#a3c4cc;overflow:hidden}#view{display:block;width:100vw;height:100vh;height:100dvh;background:radial-gradient(ellipse at 15% 17%,#fff6d4 0%,#fff0c488 6%,transparent 40%),linear-gradient(#92b8cd,#c8d8d1 49%,#e4e2c0 64%);touch-action:none}
+body{margin:0;background:#a3c4cc;overflow:hidden}#view{display:block;width:100vw;height:100vh;height:100dvh;image-rendering:pixelated;background:linear-gradient(#73b2df,#aad2e5 49%,#d4e4d5 72%);touch-action:none}
 main{position:fixed;inset:0;pointer-events:none;background:linear-gradient(0deg,#122018aa,transparent 25%,transparent 82%,#18333058);text-shadow:0 1px 4px #19372a88}
 header,footer{position:absolute;left:max(4vw,env(safe-area-inset-left));right:max(4vw,env(safe-area-inset-right));display:flex;justify-content:space-between;align-items:flex-start}
 header{top:max(24px,env(safe-area-inset-top))}footer{bottom:max(23px,env(safe-area-inset-bottom));align-items:flex-end}
@@ -32,5 +32,5 @@ button{pointer-events:auto;border:1px solid #ece7cc70;color:inherit;background:#
 <div class="touch"><div><button aria-label="Влево" data-key="ArrowLeft">←</button><button aria-label="Вправо" data-key="ArrowRight">→</button></div><div><button aria-label="Тормоз и задний ход" data-key="ArrowDown">↓</button><button aria-label="Газ" data-key="ArrowUp">↑</button></div></div>
 <div id="recovery" hidden>Колёса буксуют. Включи пониженную или сдай назад к сухому краю.</div>
 <div id="arrival" role="status" hidden>Вершина достигнута</div><p id="error" role="alert" hidden></p></main>
-<script src="terrain.js"></script><script src="canvas-renderer.js"></script><script src="game.js"></script>
+<script src="block-art.js"></script><script src="ride.js"></script><script src="terrain.js"></script><script src="canvas-renderer.js"></script><script src="game.js"></script>
 </body></html>

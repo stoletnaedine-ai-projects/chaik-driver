@@ -22,9 +22,28 @@ const Hill = (() => {
     const a=elevations[i]-79,b=elevations[i+1]-79;
     return a+(b-a)*t*t*(3-2*t)+step*(rates[i]*t*(1-t)**2-rates[i+1]*t*t*(1-t));
   }
+  // [distance uphill, offset across the track, half-length, half-width, relief in m]
+  const bumps=[
+    [8,.78,1.8,1.25,-.22],[16,-.85,2.1,1.3,.21],[26,.35,2.6,2.2,-.28],
+    [39,-.85,2.6,1.4,.23],[55,1.05,2,1.3,-.25],[66,-.9,2.3,1.5,-.24],
+    [79,0,2.2,2.4,.21],[93,.9,2.3,1.4,-.33],[105,-.8,2,1.2,-.22],
+    [117,.72,1.9,1.4,.26],[124,-.86,2.5,1.4,.23],[140,.85,2.4,1.4,-.28],
+    [154,-.65,2.7,1.6,-.31],[167,.18,2.5,2.0,.22],[183,-.85,2.2,1.4,-.19]
+  ];
+  function relief(x,z){
+    const offset=x-track(z);
+    if(Math.abs(offset)>3.5||z<4||z>189)return 0;
+    let y=0;
+    for(const [at,lane,length,width,depth] of bumps){
+      if(Math.abs(z-at)>=length)continue;
+      const r=((z-at)/length)**2+((offset-lane)/width)**2;
+      if(r<1)y+=depth*(1-r)**2;
+    }
+    return y;
+  }
   function height(x,z) {
     const dx=x-goal.x*clamp(z/goal.z,0,1),flank=1-Math.exp(-(dx*dx)/(90*90));
-    return ridge(z)*(1-.56*flank)-6*flank;
+    return ridge(z)*(1-.56*flank)-6*flank+relief(x,z);
   }
   function gradient(x,z) {
     return {x:(height(x+.6,z)-height(x-.6,z))/1.2,z:(height(x,z+.6)-height(x,z-.6))/1.2};
@@ -83,5 +102,5 @@ const Hill = (() => {
     car.x=bound;car.z=z;
     return Math.hypot(car.x-goal.x,car.z-goal.z)<4.5;
   }
-  return {start,peak,goal,clamp,track,height,gradient,advance,smooth,patches,banks,surface};
+  return {start,peak,goal,clamp,track,height,gradient,advance,smooth,relief,patches,banks,surface};
 })();

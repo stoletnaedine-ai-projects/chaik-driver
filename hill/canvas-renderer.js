@@ -1,7 +1,7 @@
 'use strict';
-// Canvas projection for browsers without WebGL. The track, foliage atlas, jeep and physics
+// Canvas projection for browsers without WebGL. The track, scenery, jeep and physics
 // come from the same scene as the hardware renderer.
-function canvasRenderer(canvas,foliage){
+function canvasRenderer(canvas){
  const ctx=canvas.getContext('2d');
  const toCSS=c=>'rgb('+c.map(v=>Math.max(0,Math.min(255,Math.round(v)))).join(',')+')';
  const haze=[204,217,199];
@@ -19,7 +19,22 @@ function canvasRenderer(canvas,foliage){
   }
   return surfaces;
  }
- function render(land,vehicle,trees,camera,car){
+ function partition(faces){
+  const groups=new Map();
+  for(const face of faces){
+   const [x,y,z]=face.center,key=[Math.floor(x/24),Math.floor(y/24),Math.floor(z/24)].join(',');
+   if(!groups.has(key))groups.set(key,{center:[Math.floor(x/24)*24+12,Math.floor(y/24)*24+12,Math.floor(z/24)*24+12],faces:[],radius:0});
+   const group=groups.get(key);group.faces.push(face);
+   group.radius=Math.max(group.radius,21+face.radius);
+   if(face.kind===0&&face.radius<90){
+    const [a,b,c]=face.points;
+    const u=b.map((v,i)=>v-a[i]),v=c.map((v,i)=>v-b[i]);
+    face.normal=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+   }
+  }
+  return [...groups.values()];
+ }
+ function render(land,models,camera,car){
   const {w,h,x,y,z,angle,look}=camera,sa=Math.sin(angle),ca=Math.cos(angle),sl=Math.sin(look),cl=Math.cos(look),f=.775*h;
   const paint=[];
   function view(p){
@@ -46,53 +61,42 @@ function canvasRenderer(canvas,foliage){
    paint.push({depth,pts,col:material(c,depth),layer});
   }
   const inside=(p,r)=>p[2]+r>.18&&Math.abs(p[0])<p[2]*w/(2*f)+r*2&&Math.abs(p[1])<p[2]*h/(2*f)+r*2;
-  function hiddenByHill(px,py,pz){
-   const range=Math.hypot(px-x,pz-z);
-   if(range<28)return false;
-   for(let distance=10;distance<range-5;distance+=Math.max(7,distance*.17)){
-    const t=distance/range,xx=x+(px-x)*t,zz=z+(pz-z)*t;
-    const bank=xx+.63*zz+49+18*Math.sin(zz*.005);
-    const surface=-12+(Hill.height(xx,zz)+12)*Hill.smooth(-3,27,bank);
-    if(surface>y+(py-y)*t+.22)return true;
-   }
-   return false;
-  }
-  for(const s of land){
-   const p=view(s.center);
-   if(!inside(p,s.radius)||(s.radius<.48&&p[2]>31))continue;
-   if(s.kind===7&&hiddenByHill(...s.center))continue;
-   poly(s.points,s.c,p[2],s.kind===7?-.4:s.kind===5||s.kind===6?-1:0);
-  }
-  // Project the pale dirt and both wheel ruts directly on the curved hillside.
-  const ground=(a,b)=>[a,Hill.height(a,b)+.045,b];
-  for(let zz=-9;zz<Hill.goal.z+5;zz+=1.8){
-   const next=zz+1.8,mid=Hill.track(zz+.9),dep=view(ground(mid,zz+.9))[2];
-   if(dep<0||hiddenByHill(mid,Hill.height(mid,zz+.9)+.10,zz+.9))continue;
-   for(const [a,b,c] of [[-2.3,2.3,[174,158,110]],[-1.18,-.53,[187,164,115]],[.53,1.18,[187,164,115]]]){
-    poly([ground(Hill.track(zz)+a,zz),ground(Hill.track(zz)+b,zz),ground(Hill.track(next)+b,next),ground(Hill.track(next)+a,next)],c,dep,-.5);
+  const roadSplitMin=camera.z<car.z?Math.ceil((car.z+24)/2)*2:-Infinity;
+  const roadSplitMax=camera.z<car.z?Infinity:Math.floor((car.z-24)/2)*2;
+  for(const chunk of land){
+   if(!inside(view(chunk.center),chunk.radius))continue;
+   for(const s of chunk.faces){
+    const p=view(s.center);
+    if(!inside(p,s.radius))continue;
+    if(s.kind===9&&s.center[2]>=roadSplitMin&&s.center[2]<roadSplitMax)continue;
+    if(s.kind===10&&(s.center[2]<roadSplitMin||s.center[2]>=roadSplitMax))continue;
+    if(s.kind===0&&s.radius<.48&&p[2]>31)continue;
+    const n=s.normal;
+    if(n&&(s.center[0]-x)*n[0]+(s.center[1]-y)*n[1]+(s.center[2]-z)*n[2]<=0)continue;
+    poly(s.points,s.c,p[2],-1);
    }
   }
-  for(const t of trees){
-   const b=view([t.x,t.y,t.z]),top=view([t.x,t.y+t.h,t.z]);if(b[2]<1||!inside(b,t.h*1.1)||hiddenByHill(t.x,t.y+t.h*.55,t.z))continue;
-   const bot=screen(b),head=screen(top),sw=(t.r*2)*f/b[2];
-   paint.push({tree:t,depth:b[2],layer:0,left:bot[0]-sw/2,top:head[1],width:sw,height:bot[1]-head[1]});
-  }
-  const yaw=car.angle,sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(car.pitch),cp=Math.cos(car.pitch),sr=Math.sin(car.roll),cr=Math.cos(car.roll);
-  function pose(p){const a=p[0]*cr-p[1]*sr,b=p[0]*sr+p[1]*cr,c=p[2]*cp-b*sp;
-   return [car.x+a*cy+c*sy,car.y+b*cp+p[2]*sp,car.z-a*sy+c*cy];}
+  const sy=Math.sin(car.angle),cy=Math.cos(car.angle);
   const shadow=[];
   for(let i=0;i<18;i++){const a=i*Math.PI/9,x=1.13*Math.cos(a),z=2.24*Math.sin(a);
    const px=car.x+x*cy+z*sy,pz=car.z-x*sy+z*cy;shadow.push([px,Hill.height(px,pz)+.04,pz]);}
   poly(shadow,[110,105,81],view([car.x,car.y,car.z])[2],-.25);
-  for(const s of vehicle)poly(s.points.map(pose),s.c,view(pose(s.center))[2],0);
+  for(const {model,pose} of models){
+   const cy=Math.cos(pose.angle),sy=Math.sin(pose.angle),sp=Math.sin(pose.pitch),cp=Math.cos(pose.pitch),sr=Math.sin(pose.roll),cr=Math.cos(pose.roll);
+   function transform(p){
+    const a=p[0]*cr-p[1]*sr,b=p[0]*sr+p[1]*cr,c=p[2]*cp-b*sp;
+    return [pose.x+a*cy+c*sy,pose.y+b*cp+p[2]*sp,pose.z-a*sy+c*cy];
+   }
+   for(const face of model)poly(face.points.map(transform),face.c,view(transform(face.center))[2],0);
+  }
   ctx.clearRect(0,0,w,h);paint.sort((a,b)=>a.layer-b.layer||b.depth-a.depth);
   for(const p of paint){
-   if(p.tree){ctx.drawImage(foliage,p.tree.band*256,0,256,512,p.left,p.top,p.width,p.height);continue;}
+
    ctx.beginPath();ctx.moveTo(...p.pts[0]);
    for(let i=1;i<p.pts.length;i++)ctx.lineTo(...p.pts[i]);
    ctx.closePath();ctx.fillStyle=p.col;ctx.fill();
-   if(p.layer<0){ctx.strokeStyle=p.col;ctx.lineWidth=.7;ctx.stroke();}
+   if(p.layer<0&&p.depth<95){ctx.strokeStyle=p.col;ctx.lineWidth=.7;ctx.stroke();}
   }
  }
- return {prepare,render};
+ return {prepare,partition,render};
 }
