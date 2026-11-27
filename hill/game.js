@@ -243,6 +243,7 @@ for(const side of [-1,1]){
 }
 const tyre=upload();
 const ride=Ride.create();
+const sound=engineAudio(document.querySelector('#sound'));
 const keyboard=new Set(),fingers=new Map();
 const buttons=Array.from(document.querySelectorAll('[data-key]'));
 const held=key=>keyboard.has(key)||Array.from(fingers.values()).includes(key);
@@ -269,16 +270,17 @@ function setGear(low){
  state.low=low;gear.setAttribute('aria-pressed',String(low));
  gear.textContent=low?'Пониженная · вкл':'Пониженная · выкл';
 }
-gear.onclick=()=>setGear(!state.low);
+gear.onclick=()=>{sound.wake();setGear(!state.low);};
 function reset(){
  Object.assign(state,{x:0,z:0,speed:0,steer:0,angle:Math.atan2(track(3),3),arrived:false,orbit:0,slip:0,elapsed:0,started:false});
  Ride.update(ride,state,0);
  setGear(false);cameraAngle=state.angle;cameraLook=-.136;camX=state.x-Math.sin(cameraAngle)*6.8;camZ=state.z-Math.cos(cameraAngle)*6.8;
  cameraHeight=height(camX,camZ)+3.05;arrival.hidden=true;releaseAll();paused=true;
 }
-reset();document.querySelector('#reset').onclick=reset;
+reset();document.querySelector('#reset').onclick=()=>{sound.wake();reset();};
 const arrows=buttons.map(b=>b.dataset.key);
 for(const name of ['keydown','keyup'])window.addEventListener(name,e=>{
+ if(name==='keydown'&&!e.repeat&&(arrows.includes(e.key)||e.code==='KeyL'||e.code==='KeyR'))sound.wake();
  if(e.code==='KeyL'&&name==='keydown'){if(!e.repeat)setGear(!state.low);return;}
  if(e.code==='KeyR'&&name==='keydown'){reset();return;}
  if(!arrows.includes(e.key))return;
@@ -287,10 +289,11 @@ for(const name of ['keydown','keyup'])window.addEventListener(name,e=>{
 const pad=document.querySelector('.touch');
 for(const event of ['contextmenu','selectstart','dragstart'])pad.addEventListener(event,e=>e.preventDefault());
 for(const b of buttons){
- b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);fingers.set(e.pointerId,b.dataset.key);paused=false;refresh();});
+ b.addEventListener('pointerup',sound.wake);
+ b.addEventListener('pointerdown',e=>{sound.wake();e.preventDefault();b.setPointerCapture(e.pointerId);fingers.set(e.pointerId,b.dataset.key);paused=false;refresh();});
  for(const event of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(event,e=>{fingers.delete(e.pointerId);refresh();});
 }
-function pause(){releaseAll();paused=true;state.speed=0;}
+function pause(){sound.quiet();releaseAll();paused=true;state.speed=0;}
 window.addEventListener('blur',pause);window.addEventListener('pagehide',pause);document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
 const attributes=!gl?[]:[['pos',3,0],['color',3,12],['uv',2,24],['surface',1,32]].map(([n,size,offset])=>({loc:gl.getAttribLocation(program,n),size,offset}));
 for(const a of attributes)gl.enableVertexAttribArray(a.loc);
@@ -353,6 +356,9 @@ let lastView;
 function frame(now){
  const dt=clamp((now-last)/1000,0,.09);last=now;
  const steps=Math.max(1,Math.ceil(dt*90));for(let k=0;k<steps;k++)step(dt/steps);
+ const gas=held('ArrowUp'),brake=held('ArrowDown');
+ const throttle=!paused&&!state.arrived&&(gas&&!brake||brake&&!gas&&state.speed<=0);
+ sound.update(state.speed,state.low,throttle,state.slip);
  const scale=Math.min(devicePixelRatio||1,gl?1.1:1,(gl?1100:850)/Math.max(canvas.clientWidth,canvas.clientHeight));
  const w=Math.max(1,Math.round(canvas.clientWidth*scale)),h=Math.max(1,Math.round(canvas.clientHeight*scale));
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;if(gl)gl.viewport(0,0,w,h);}

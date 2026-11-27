@@ -27,10 +27,10 @@ button{pointer-events:auto;border:1px solid #ece7cc70;color:inherit;background:#
 @media(max-height:460px){.actions{display:flex}.actions button{padding:6px}.touch{bottom:85px}}
 </style></head><body>
 <canvas id="view" aria-label="Джип на летнем склоне Лысой горы"></canvas>
-<main><header><div><small>Ольховка · Пермский край</small><h1>Лысая гора</h1></div><div class="actions"><button id="reset" type="button">К подножию</button><button id="gear" type="button" aria-pressed="false">Пониженная · выкл</button></div></header>
+<main><header><div><small>Ольховка · Пермский край</small><h1>Лысая гора</h1></div><div class="actions"><button id="reset" type="button">К подножию</button><button id="gear" type="button" aria-pressed="false">Пониженная · выкл</button><button id="sound" type="button" aria-pressed="false" aria-label="Звук двигателя">Звук · выкл</button></div></header>
 <footer><div><canvas id="profile" width="256" height="58" aria-label="Профиль подъёма"></canvas><span id="route"></span><div id="clock"></div><div class="keys">↑ газ · ↓ тормоз / назад · ← → руль · L пониженная</div></div><aside><span id="speed">0</span> <small>км/ч</small><div id="grip"></div><div class="label" id="slope"></div></aside></footer>
 <div class="touch"><div><button aria-label="Влево" data-key="ArrowLeft">←</button><button aria-label="Вправо" data-key="ArrowRight">→</button></div><div><button aria-label="Тормоз и задний ход" data-key="ArrowDown">↓</button><button aria-label="Газ" data-key="ArrowUp">↑</button></div></div>
 <div id="recovery" hidden>Колёса буксуют. Включи пониженную или сдай назад к сухому краю.</div>
 <div id="arrival" role="status" hidden>Вершина достигнута</div><p id="error" role="alert" hidden></p></main>
-<script src="block-art.js"></script><script src="ride.js"></script><script src="terrain.js"></script><script src="canvas-renderer.js"></script><script src="game.js"></script>
+<script src="block-art.js"></script><script src="ride.js"></script><script src="terrain.js"></script><script src="canvas-renderer.js"></script><script src="engine-audio.js"></script><script src="game.js"></script>
 </body></html>
