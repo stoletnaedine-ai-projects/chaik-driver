@@ -29,18 +29,43 @@ const Hill = (() => {
   function gradient(x,z) {
     return {x:(height(x+.6,z)-height(x-.6,z))/1.2,z:(height(x,z+.6)-height(x,z-.6))/1.2};
   }
+  // Each patch tapers at both ends. Physics and both renderers sample these same banks.
+  const patches=[
+    {type:'mud',from:48,to:82,offset:.55,width:4.1},
+    {type:'gravel',from:113,to:128,offset:-.75,width:3.4}
+  ];
+  function banks(p,z){
+    const t=clamp((z-p.from)/(p.to-p.from),0,1);
+    const radius=p.width*Math.pow(Math.sin(Math.PI*t),.62);
+    const center=track(z)+p.offset+.38*Math.sin(t*Math.PI*2);
+    return [center-radius,center+radius];
+  }
+  function surface(x,z){
+    for(const p of patches){
+      if(z<=p.from||z>=p.to)continue;
+      const [left,right]=banks(p,z);
+      if(x>=left&&x<=right)return p.type;
+    }
+    return Math.abs(x-track(z))<=2.55?'dirt':'grass';
+  }
   function advance(car,input,dt) {
     const grad=gradient(car.x,car.z), dx=Math.sin(car.angle), dz=Math.cos(car.angle);
     const grade=grad.x*dx+grad.z*dz;
     const tilt=Math.atan(grade);
-    const offTrack=Math.min(1,Math.abs(car.x-track(car.z))/5);
-    const rolling=.29+.26*offTrack;
+    const soil=surface(car.x,car.z), speed=Math.abs(car.speed);
+    const rolling={dirt:.29,grass:1.05,mud:.85,gravel:1.42}[soil];
     const both=input.gas&&input.brake;
-    const throttle=input.gas&&!both ? 1 : 0;
-    const reverse=input.brake&&!input.gas&&car.speed<=0 ? 1 : 0;
+    const reverse=input.brake&&!input.gas&&car.speed<=0;
     const braking=input.brake&&car.speed>0 || both;
-    // Longitudinal forces in m/s² along the ground. Static resistance holds a shallow slope.
-    const engine=throttle*7.8/(1+Math.abs(car.speed)*.15)-reverse*5.8/(1+Math.abs(car.speed)*.20);
+    const drive=both?0:(input.gas?1:reverse?-1:0);
+    const low=Boolean(input.low);
+    const torque=low?8.7/(1+speed*.45):7.8/(1+speed*.15);
+    const grip={dirt:9,grass:5.65,mud:low?6.2:2.55,gravel:low?6.15:4.05}[soil];
+    // Wheelspin grows under load and fades when grip returns. Low range meters wheel torque.
+    const requested=drive>0?torque:torque*.77;
+    const slipping=Boolean(drive && !low && requested>grip+.3);
+    car.slip+=(Number(slipping)-car.slip)*(1-Math.exp(-3*dt));
+    const engine=drive*Math.min(requested,grip)*(1-.18*car.slip);
     const applied=engine-9.81*Math.sin(tilt);
     const free=car.speed+applied*dt;
     const resistance=rolling+.018*car.speed*car.speed+(braking?10:0);
@@ -58,5 +83,5 @@ const Hill = (() => {
     car.x=bound;car.z=z;
     return Math.hypot(car.x-goal.x,car.z-goal.z)<4.5;
   }
-  return {start,peak,goal,clamp,track,height,gradient,advance,smooth};
+  return {start,peak,goal,clamp,track,height,gradient,advance,smooth,patches,banks,surface};
 })();

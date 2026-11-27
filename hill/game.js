@@ -29,7 +29,10 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
 void main(){
  vec3 c=tint;
- if(kind>5.5){
+ if(kind>6.5){
+  float grit=noise(world.xz*3.)-.5;
+  c*=1.+grit*.23;
+ }else if(kind>5.5){
   c+=.035*sin(world.z*.12+world.x*.06)*(.4+.6*noise(world.xz*.15));
  }else if(kind>4.5){
   vec2 p=world.xz;
@@ -218,9 +221,29 @@ for(let z=-13;z<17;z+=2.4){
  const x=15.8,y=ground(x,z);box(x,y,z,.11,1.05,.12,0x887959);
  for(const h of [.38,.78])beam([x,y+h,z],[x,ground(x,z+2.4)+h,z+2.4],.045,0xa69773);
 }
+// Wet ruts and pale loose scree follow the physical footprints, including the narrow ends.
+for(const patch of Hill.patches){
+ const mud=patch.type==='mud',point=(z,t,lift)=>{
+  const [lo,hi]=Hill.banks(patch,z),x=lo+(hi-lo)*t;
+  return [x,height(x,z)+lift,z];
+ };
+ for(let z=patch.from;z<patch.to;z+=1){
+  for(let band=0;band<8;band++){
+   const a=band/8,b=(band+1)/8;
+   const color=mud?0x786348:0xaaa18c;
+   quad(point(z,a,.105),point(z,b,.105),point(z+1,b,.105),point(z+1,a,.105),color,.94+.09*rand(),7);
+  }
+  for(let k=0;k<8;k++){
+   const t=.04+.90*rand(),zz=z+.3*rand(),span=mud?.035:.018,length=mud?.53:.18;
+   quad(point(zz,t,.119),point(zz,t+span,.119),point(zz+length,t+span,.119),point(zz+length,t,.119),
+     mud?(k%3?0x695843:0x9a9781):(k%2?0x827e73:0xcebf9f),1,7);
+  }
+ }
+}
 // Seed heads and meadow flowers give the close verge a different texture from the tyre ruts.
 for(let i=0;i<7800;i++){
  const z=-15+rand()*(goal.z+42),x=track(z)+(rand()>.5?1:-1)*(2.2+rand()*rand()*58);
+ if(['mud','gravel'].includes(Hill.surface(x,z)))continue;
  const y=height(x,z)-.035,h=.12+rand()*.28,w=.025+rand()*.057;
  const c=rand()<.41?0xb8b06c:0x8b9a58;
  quad([x-w,y,z],[x+w,y,z+.03],[x+.09,y+h,z+.04],[x+.09,y+h,z+.04],c);
@@ -282,15 +305,36 @@ const held=key=>keyboard.has(key)||Array.from(fingers.values()).includes(key);
 const refresh=()=>buttons.forEach(b=>b.classList.toggle('held',held(b.dataset.key)));
 function releaseAll(){keyboard.clear();fingers.clear();refresh();}
 const state={};let cameraAngle,cameraLook,cameraHeight,camX,camZ,paused=false;
-const arrival=document.querySelector('#arrival');
+const arrival=document.querySelector('#arrival'),gear=document.querySelector('#gear');
+const clock=document.querySelector('#clock'),gripLabel=document.querySelector('#grip');
+const recordKey='chaik-driver.hill.traction.v1';
+let bestTime=Infinity,bestHeight=0;
+try{
+ const record=JSON.parse(localStorage.getItem(recordKey));
+ if(record&&Number.isFinite(record.time)&&record.time>0)bestTime=record.time;
+ if(record&&Number.isFinite(record.height))bestHeight=clamp(record.height,0,63);
+}catch{}
+function saveRecord(){
+ try{localStorage.setItem(recordKey,JSON.stringify({time:Number.isFinite(bestTime)?bestTime:null,height:bestHeight}));}catch{}
+}
+function formatTime(seconds){
+ const tenths=Math.floor(seconds*10+.00001);
+ return Math.floor(tenths/600)+':'+String(Math.floor(tenths/10)%60).padStart(2,'0')+','+(tenths%10);
+}
+function setGear(low){
+ state.low=low;gear.setAttribute('aria-pressed',String(low));
+ gear.textContent=low?'Пониженная · вкл':'Пониженная · выкл';
+}
+gear.onclick=()=>setGear(!state.low);
 function reset(){
- Object.assign(state,{x:0,z:0,speed:0,steer:0,angle:Math.atan2(track(3),3),arrived:false,orbit:0});
- cameraAngle=state.angle;cameraLook=-.136;camX=state.x-Math.sin(cameraAngle)*6.8;camZ=state.z-Math.cos(cameraAngle)*6.8;
+ Object.assign(state,{x:0,z:0,speed:0,steer:0,angle:Math.atan2(track(3),3),arrived:false,orbit:0,slip:0,elapsed:0,started:false});
+ setGear(false);cameraAngle=state.angle;cameraLook=-.136;camX=state.x-Math.sin(cameraAngle)*6.8;camZ=state.z-Math.cos(cameraAngle)*6.8;
  cameraHeight=height(camX,camZ)+3.05;arrival.hidden=true;releaseAll();paused=true;
 }
 reset();document.querySelector('#reset').onclick=reset;
 const arrows=buttons.map(b=>b.dataset.key);
 for(const name of ['keydown','keyup'])window.addEventListener(name,e=>{
+ if(e.code==='KeyL'&&name==='keydown'){if(!e.repeat)setGear(!state.low);return;}
  if(e.code==='KeyR'&&name==='keydown'){reset();return;}
  if(!arrows.includes(e.key))return;
  e.preventDefault();if(name==='keydown'){keyboard.add(e.key);paused=false;}else keyboard.delete(e.key);refresh();
@@ -327,8 +371,22 @@ function drawProfile(){
  const t=clamp(state.z/goal.z,0,1);profile.beginPath();profile.arc(3+249.6*t,chart(goal.z*t),4.2,0,2*Math.PI);profile.fillStyle='#ffdc87';profile.fill();
 }
 function step(dt){
- if(!paused&&!state.arrived && Hill.advance(state,{gas:held('ArrowUp'),brake:held('ArrowDown'),turn:Number(held('ArrowRight'))-Number(held('ArrowLeft'))},dt)){
-  state.arrived=true;state.speed=0;arrival.hidden=false;releaseAll();
+ if(!paused&&!state.arrived){
+  const gas=held('ArrowUp'),brake=held('ArrowDown');
+  state.started=state.started||gas||brake;
+  if(state.started){
+   state.elapsed+=dt;
+   const finished=Hill.advance(state,{gas,brake,low:state.low,turn:Number(held('ArrowRight'))-Number(held('ArrowLeft'))},dt);
+   const reached=Math.floor(clamp(height(state.x,state.z)-height(0,0),0,63));
+   if(reached>bestHeight){bestHeight=reached;saveRecord();}
+   if(finished){
+    state.arrived=true;state.speed=0;releaseAll();
+    const improved=state.elapsed<bestTime;
+    bestTime=Math.min(bestTime,state.elapsed);bestHeight=63;saveRecord();
+    arrival.textContent=(improved?'Личный рекорд':'Вершина достигнута')+' · '+formatTime(state.elapsed);
+    arrival.hidden=false;
+   }
+  }
  }
  if(state.arrived)state.orbit=clamp(state.orbit+dt*.25,0,1);
  const blend=Hill.smooth(0,1,state.orbit);
@@ -365,6 +423,14 @@ function frame(now){
   const deg=Math.round(Math.atan(grade)*180/Math.PI);
   slope.textContent='Уклон '+deg+'°';
   route.textContent=state.arrived?'Лысая гора':Math.round(Math.hypot(goal.x-state.x,goal.z-state.z))+' м до вершины';
+  const soil=Hill.surface(state.x,state.z);
+  const label={dirt:'Сухая колея',grass:'Трава',mud:'Грязь',gravel:'Осыпь'}[soil];
+  gripLabel.textContent=state.slip>.45?label+' · пробуксовка':label;
+  gripLabel.classList.toggle('slip',state.slip>.45);
+  const help=document.querySelector('#recovery');
+  help.hidden=state.arrived||state.low||state.slip<.70||Math.abs(state.speed)>1.8;
+  const record=Number.isFinite(bestTime)?'Лучшее '+formatTime(bestTime):'Лучший набор +'+bestHeight+' м';
+  clock.textContent=formatTime(state.elapsed)+' · '+record;
   drawProfile();hudTime=now;
  }
  requestAnimationFrame(frame);

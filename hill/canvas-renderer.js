@@ -60,7 +60,8 @@ function canvasRenderer(canvas,foliage){
   for(const s of land){
    const p=view(s.center);
    if(!inside(p,s.radius)||(s.radius<.48&&p[2]>31))continue;
-   poly(s.points,s.c,p[2],s.kind===5||s.kind===6?-1:0);
+   if(s.kind===7&&hiddenByHill(...s.center))continue;
+   poly(s.points,s.c,p[2],s.kind===7?-.4:s.kind===5||s.kind===6?-1:0);
   }
   // Project the pale dirt and both wheel ruts directly on the curved hillside.
   const ground=(a,b)=>[a,Hill.height(a,b)+.045,b];
