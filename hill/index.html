@@ -22,14 +22,20 @@ button{pointer-events:auto;border:1px solid #ece7cc70;color:inherit;background:#
 @media(any-pointer:coarse){.touch{display:flex}.keys{display:none}}
 @media(max-width:520px){#profile{display:block;width:95px;height:23px}button{font-size:.88rem}#route{font-size:.91rem}}
 @media(max-height:460px){header{top:max(9px,env(safe-area-inset-top))}footer{bottom:max(8px,env(safe-area-inset-bottom))}.touch{bottom:62px}h1{font-size:1.6rem}}
-.actions{display:grid;gap:6px;justify-items:end}.actions button{font-size:.83rem}.actions #gear{touch-action:manipulation;user-select:none;-webkit-user-select:none}.actions #gear[aria-pressed=true]{background:#e8d6a4;color:#27382a}
+.actions{display:grid;gap:6px;justify-items:end}.actions button{font-size:.83rem}.actions #gear{touch-action:manipulation;user-select:none;-webkit-user-select:none}button[data-gear][aria-pressed=true]{background:#e8d6a4;color:#27382a}
 #clock,#grip{font:600 .82rem/1.4 ui-monospace,monospace}#grip.slip{color:#ffdc87}#arrival{white-space:normal;width:max-content}#recovery{position:absolute;top:23%;left:50%;transform:translateX(-50%);width:max-content;max-width:80vw;text-align:center;border-radius:5px;background:#253d31e6;padding:8px 14px;font-size:.91rem}
 @media(max-height:460px){.actions{display:flex}.actions button{padding:6px}.touch{bottom:85px}}
+.pedals{display:grid;grid-template-columns:repeat(2,auto);column-gap:2px;position:relative}
+#touchGear{position:absolute;bottom:calc(100% + 7px);right:0;font-weight:700}
+#finishHint{position:absolute;transform:translate(-50%,-100%);border-radius:3px;background:#24392fe8;padding:3px 7px;color:#fff2cb;font:600 12px/1.25 system-ui,sans-serif;white-space:nowrap}
+#finishHint::after{content:"";position:absolute;left:calc(50% - 4px);top:100%;border:4px solid transparent;border-top-color:#24392fe8}
+@media(any-pointer:coarse){.actions #gear{display:none}}
 </style></head><body>
 <canvas id="view" aria-label="Джип на летнем склоне Лысой горы"></canvas>
-<main><header><div><small>Ольховка · Пермский край</small><h1>Лысая гора</h1></div><div class="actions"><button id="reset" type="button">К подножию</button><button id="gear" type="button" aria-pressed="false">Пониженная · выкл</button><button id="sound" type="button" aria-pressed="false" aria-label="Звук двигателя">Звук · выкл</button></div></header>
+<main><header><div><small>Ольховка · Пермский край</small><h1>Лысая гора</h1></div><div class="actions"><button id="reset" type="button">К подножию</button><button id="gear" data-gear type="button" aria-pressed="false">Пониженная · выкл</button><button id="sound" type="button" aria-pressed="false" aria-label="Звук двигателя">Звук · выкл</button></div></header>
 <footer><div><canvas id="profile" width="256" height="58" aria-label="Профиль подъёма"></canvas><span id="route"></span><div id="clock"></div><div class="keys">↑ газ · ↓ тормоз / назад · ← → руль · L пониженная</div></div><aside><span id="speed">0</span> <small>км/ч</small><div id="grip"></div><div class="label" id="slope"></div></aside></footer>
-<div class="touch"><div><button aria-label="Влево" data-key="ArrowLeft">←</button><button aria-label="Вправо" data-key="ArrowRight">→</button></div><div><button aria-label="Тормоз и задний ход" data-key="ArrowDown">↓</button><button aria-label="Газ" data-key="ArrowUp">↑</button></div></div>
+<div class="touch"><div><button aria-label="Влево" data-key="ArrowLeft">←</button><button aria-label="Вправо" data-key="ArrowRight">→</button></div><div class="pedals"><button id="touchGear" data-gear type="button" aria-label="Пониженная передача" aria-pressed="false">L</button><button aria-label="Тормоз и задний ход" data-key="ArrowDown">↓</button><button aria-label="Газ" data-key="ArrowUp">↑</button></div></div>
+<div id="finishHint" aria-hidden="true" hidden>Финиш</div>
 <div id="recovery" hidden>Колёса буксуют. Включи пониженную или сдай назад к сухому краю.</div>
 <div id="arrival" role="status" hidden>Вершина достигнута</div><p id="error" role="alert" hidden></p></main>
 <script src="block-art.js"></script><script src="ride.js"></script><script src="terrain.js"></script><script src="canvas-renderer.js"></script><script src="engine-audio.js"></script><script src="game.js"></script>

@@ -88,5 +88,21 @@ const BlockArt = (() => {
       box(x+39*s,y+1*s,z+4*s,15*s,4*s,14*s,0xe4ebe4);
     }
   }
-  return {tree, cottage, sky};
+  function finish(box, goal, ground) {
+    const {x,z}=goal, width=9, cell=width/12;
+    const bannerBase=ground(x,z)+4.7;
+    for (const side of [-1,1]) {
+      const postX=x+side*(width/2+.13), foot=ground(postX,z)-.28;
+      box(postX,foot,z,.26,bannerBase+cell*2-foot,.32,0xb85638);
+      box(postX,foot+.24,z,.53,.55,.58,0x756957);
+    }
+    for (let row=0;row<2;row++) {
+      for (let col=0;col<12;col++) {
+        box(x-width/2+(col+.5)*cell,bannerBase+row*cell,z,cell,cell,.13,
+            (row+col)%2 ? 0xf3e9cc : 0x28332e);
+      }
+    }
+    return bannerBase+2*cell;
+  }
+  return {tree, cottage, sky, finish};
 })();

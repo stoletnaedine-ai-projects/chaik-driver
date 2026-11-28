@@ -90,10 +90,21 @@ xs.push(100,130,180,260,400,650,1000);
 const zs=[-950,-650,-420,-260,-165,-100,-60];
 for(let z=-40;z<=296;z+=4)zs.push(z);
 zs.push(320,380,480,680,960);
-function bank(x,z){return x+.63*z+49+18*Math.sin(z*.005);}
+// The river bends away beyond the village. Water, bank and tree line share this curve.
+function shore(z){return -49-.63*z-18*Math.sin(z*.005)-105*(1-Math.cos(z*.004));}
+function bank(x,z){return x-shore(z);}
 function ground(x,z){return -12+(height(x,z)+12)*Hill.smooth(-3,27,bank(x,z));}
 const fieldColors=[0x81aa54,0x86ad55,0x79a050,0x8ab056,0x82a84e];
 const turf=(x,z)=>fieldColors[Math.abs((Math.imul(x|0,73)^Math.imul(z|0,137))%fieldColors.length)];
+const sandColors=[0xbe9466,0xc59c71,0xc19969,0xb98c5c,0xc7a477];
+function sandyFace(u,z){
+ const width=Hill.smooth(128,170,z)*(1-Hill.smooth(203,226,z))*(18+4*Math.sin(z*.17));
+ return width>0 && Math.abs(u-2*Math.sin(z*.09))<width;
+}
+function groundColor(u,z){
+ if(!sandyFace(u,z))return turf(u,z);
+ return sandColors[Math.floor(Math.abs(2*Math.sin(u*.36+z*.15)+2*Math.cos(z*.25-u*.13))*2)%sandColors.length];
+}
 function terrainPoint(u,z,extra=0){
  const x=track(z)+u;
  return [x,ground(x,z)+extra,z];
@@ -105,7 +116,7 @@ for(let i=1;i<xs.length;i++)for(let j=1;j<zs.length;j++){
  if(Math.abs(middle)>=20&&Math.abs(middle)<85&&z>=-40&&zz<=296){
   const y=Math.floor(ground(track((z+zz)/2)+middle,(z+zz)/2)/1.35)*1.35;
   const flat=corners.map(q=>[q[0],y,q[2]]);
-  quad(...flat,turf(u,z),1,8);
+  quad(...flat,groundColor(middle,(z+zz)/2),1,8);
   for(let side=0;side<4;side++){
    const du=[0,4,0,-4][side],dz=[-4,0,4,0][side];
    const neighbourZ=(z+zz)/2+dz,neighbourU=middle+du;
@@ -116,7 +127,7 @@ for(let i=1;i<xs.length;i++)for(let j=1;j<zs.length;j++){
    const a=flat[side],b=flat[(side+1)%4];
    quad([a[0],bottom,a[2]],[b[0],bottom,b[2]],b,a,side%2?0x887151:0x987c52,.94,8);
   }
- }else quad(...corners,turf(u,z),1,8);
+ }else quad(...corners,groundColor(middle,(z+zz)/2),1,8);
 }
 // Each road tile uses the same height field as the tyres, down to the bottom of a pothole.
 function roadMesh(length,width,kind){
@@ -127,7 +138,7 @@ for(let z=-12;z<212;z+=length){
   const relief=Hill.relief(x,midZ),g=gradient(x,midZ);
   const color=soil==='mud'?(rut?0x73573e:0x8a714f):
    soil==='gravel'?(rut?0xab9d82:0x978e7d):
-   soil==='grass'?turf(u*4,z*4):(rut?0xc5a777:0xae8e62);
+   soil==='grass'?groundColor(midU,midZ):sandyFace(midU,midZ)?(rut?0xb5895a:0xc9a377):(rut?0xc5a777:0xae8e62);
   const light=1+.095*(rand()-.5)+.42*relief+.18*(g.z-.25)-.11*g.x;
   quad(terrainPoint(u,z),terrainPoint(u+width,z),terrainPoint(u+width,z+length),terrainPoint(u,z+length),color,light,kind);
  }
@@ -136,11 +147,11 @@ for(let z=-12;z<212;z+=length){
 roadMesh(.5,.5,9);
 if(!gl)roadMesh(2,1,10);
 // Follow the NE–SW river axis. Place a wooded island and the opposite bank across the water.
-const shore=z=>-49-.63*z-18*Math.sin(z*.005);
+
 for(let z=-1800;z<1800;z+=30){
  const zz=z+30;
  const vertex=(t,w,y)=>[shore(t)-w,y,t];
- for(const [w1,w2,y,col,kind] of [[0,760,-5.3,0x87b0b1,6],[760,1500,-4.8,0xa2ad89,0]]){
+ for(const [w1,w2,y,col,kind] of [[0,760,-5.3,0x739aa8,6],[760,1500,-4.8,0xa2ad89,0]]){
   quad(vertex(z,w1,y),vertex(z,w2,y),vertex(zz,w2,y),vertex(zz,w1,y),col,1,kind);
  }
  function island(t,side){
@@ -174,6 +185,25 @@ function cottage(x,z,wall,roof){
  BlockArt.cottage(box,x,ground(x,z)-.25,z,wall,roof);
 }
 cottage(18,-4,0xb79a6e,0x777e80);cottage(30,-16,0xa6a789,0x946952);cottage(41,-8,0xb9a282,0x6b7774);
+// From the summit the metal roofs trace the low, inhabited side of the bend.
+const roofColors=[0x9e5144,0x87999b,0x597d70,0xaaa99c];
+for(let i=0;i<22;i++){
+ const z=-35-i*14, x=shore(z)+32+(i%3)*13+5*Math.sin(i*1.7);
+ const y=ground(x,z);
+ box(x,y-.6,z,6.3,3.3,8.0,i%2?0xd6c4a1:0xbfa588);
+ box(x,y+2.7,z,7.1,.68,8.8,roofColors[i%4]);
+ box(x,y+3.38,z,4.4,.57,8.8,roofColors[i%4]);
+}
+// Spruce borders frame the bare crown and leave the overlook open.
+for(let i=0;i<38;i++){
+ const z=149+i*2.1;
+ const side=i%2?1:-1, x=track(z)+side*(26+5*Math.sin(i*2.3));
+ tree(x,z,7.5+3*Math.sin(i*1.3),true);
+}
+for(let i=0;i<32;i++){
+ const z=132+(i*17)%83,u=(i%2?1:-1)*(6+(i*7)%14),x=track(z)+u;
+ box(x,ground(x,z)-.14,z,1.65,.93,1.4,0x788747);
+}
 for(let z=-13;z<17;z+=2.4){
  const x=15.8,y=ground(x,z);box(x,y,z,.11,1.05,.12,0x887959);
  for(const h of [.38,.78])beam([x,y+h,z],[x,ground(x,z+2.4)+h,z+2.4],.045,0xa69773);
@@ -185,6 +215,7 @@ for(let i=0;i<410;i++){
  box(x,y,z,.06,h,.06,0x647d39);
  if(i%3===0)box(x,y+h,z,.17,.10,.16,i%2?0xffdc73:0xe9e2cb);
 }
+const finishTop=BlockArt.finish(box,goal,ground);
 bindSheet(2,'shadeMap',shadowSheet);if(gl)gl.activeTexture(gl.TEXTURE0);
 const sceneModel=upload();
 const landscape=gl?sceneModel:software.partition(sceneModel);
@@ -250,7 +281,8 @@ const held=key=>keyboard.has(key)||Array.from(fingers.values()).includes(key);
 const refresh=()=>buttons.forEach(b=>b.classList.toggle('held',held(b.dataset.key)));
 function releaseAll(){keyboard.clear();fingers.clear();refresh();}
 const state={};let cameraAngle,cameraLook,cameraHeight,camX,camZ,paused=false;
-const arrival=document.querySelector('#arrival'),gear=document.querySelector('#gear');
+const arrival=document.querySelector('#arrival'),gearButtons=document.querySelectorAll('[data-gear]');
+const finishHint=document.querySelector('#finishHint');
 const clock=document.querySelector('#clock'),gripLabel=document.querySelector('#grip');
 const recordKey='chaik-driver.hill.traction.v1';
 let bestTime=Infinity,bestHeight=0;
@@ -267,10 +299,20 @@ function formatTime(seconds){
  return Math.floor(tenths/600)+':'+String(Math.floor(tenths/10)%60).padStart(2,'0')+','+(tenths%10);
 }
 function setGear(low){
- state.low=low;gear.setAttribute('aria-pressed',String(low));
- gear.textContent=low?'Пониженная · вкл':'Пониженная · выкл';
+ state.low=low;
+ for(const button of gearButtons){
+  button.setAttribute('aria-pressed',String(low));
+  if(button.id==='gear')button.textContent=low?'Пониженная · вкл':'Пониженная · выкл';
+ }
 }
-gear.onclick=()=>{sound.wake();setGear(!state.low);};
+function toggleGear(){sound.wake();setGear(!state.low);}
+for(const button of gearButtons){
+ if(button.id==='touchGear'){
+  // A second finger can switch range while the first keeps the throttle down.
+  button.addEventListener('pointerdown',e=>{if(e.button===0){e.preventDefault();toggleGear();}});
+  button.addEventListener('click',e=>{if(e.detail===0)toggleGear();});
+ }else button.addEventListener('click',toggleGear);
+}
 function reset(){
  Object.assign(state,{x:0,z:0,speed:0,steer:0,angle:Math.atan2(track(3),3),arrived:false,orbit:0,slip:0,elapsed:0,started:false});
  Ride.update(ride,state,0);
@@ -340,16 +382,29 @@ function step(dt){
  Ride.update(ride,state,dt,paused||state.arrived?0:drive);
  if(state.arrived)state.orbit=clamp(state.orbit+dt*.25,0,1);
  const blend=Hill.smooth(0,1,state.orbit);
- const panorama=-2.01;
+ const panorama=-2.95;
  const target=state.arrived?state.angle+Math.atan2(Math.sin(panorama-state.angle),Math.cos(panorama-state.angle))*blend:state.angle;
  cameraAngle+=Math.atan2(Math.sin(target-cameraAngle),Math.cos(target-cameraAngle))*(1-Math.exp(-5*dt));
  const dx=Math.sin(cameraAngle),dz=Math.cos(cameraAngle),back=7.1+blend*2.8;
  camX=state.x-dx*back-dz*2.45;camZ=state.z-dz*back+dx*2.45;
- const roadHeight=height(state.x,state.z),eyeY=Math.max(ground(camX,camZ)+2.00,roadHeight+3.35+(ground(camX,camZ)-roadHeight)*.66+blend*1.05);
+ const roadHeight=height(state.x,state.z),eyeY=Math.max(ground(camX,camZ)+2.00,roadHeight+3.35+(ground(camX,camZ)-roadHeight)*.66+blend*4.60);
  const aimY=height(state.x+dx*6,state.z+dz*6)+1.18;
  const aim=clamp(Math.atan2(aimY-eyeY,back+6),-.39,.63);
  cameraHeight+=(eyeY-cameraHeight)*(1-Math.exp(-12*dt));
  cameraLook+=(aim-cameraLook)*(1-Math.exp(-8*dt));
+}
+// Project the summit above the terrain until the actual banner is large enough to read.
+function placeFinishHint(viewAngle,aspect){
+ const dx=goal.x-camX,dz=goal.z-camZ,dy=finishTop+.7-cameraHeight;
+ const forward=dx*Math.sin(viewAngle)+dz*Math.cos(viewAngle);
+ const depth=forward*Math.cos(cameraLook)+dy*Math.sin(cameraLook);
+ const side=dx*Math.cos(viewAngle)-dz*Math.sin(viewAngle);
+ const up=dy*Math.cos(cameraLook)-forward*Math.sin(cameraLook);
+ finishHint.hidden=state.arrived||depth<38;
+ if(finishHint.hidden)return;
+ const x=.5+.775*side/(depth*aspect),y=.5-.775*up/depth;
+ finishHint.hidden=x<.06||x>.94||y<.09||y>.90;
+ if(!finishHint.hidden){finishHint.style.left=x*100+'%';finishHint.style.top=y*100+'%';}
 }
 let last=performance.now(),hudTime=-1;
 let lastView;
@@ -364,6 +419,7 @@ function frame(now){
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;if(gl)gl.viewport(0,0,w,h);}
  const dx=Math.sin(state.angle),dz=Math.cos(state.angle),g=gradient(state.x,state.z),grade=g.x*dx+g.z*dz;
  const viewAngle=cameraAngle+.17;
+ placeFinishHint(viewAngle,w/h);
  const models=[{model:jeep,pose:ride.body},...ride.wheels.map(pose=>({model:tyre,pose}))];
  if(gl){
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
